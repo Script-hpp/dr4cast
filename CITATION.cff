@@ -21,6 +21,9 @@ identifiers:
   - type: doi
     value: "10.5281/zenodo.24631898"
     description: "Version v1.0.2 (DR4 evaluation rules and runner, no change to lists or manifest, 2026-11-28)."
+  - type: doi
+    value: "10.5281/zenodo.24636462"
+    description: "Version v1.0.3 (DR4 download adapted to the draft data model, no change to lists or manifest, 2026-11-28)."
 doi: "10.5281/zenodo.22968734"
 license: CC-BY-4.0
 repository-code: "https://github.com/Script-hpp/dr4cast"
