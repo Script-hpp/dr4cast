@@ -526,3 +526,17 @@ Neu: `src/gaia_wobble/download_dr4.py` (Abruf der DR4-Tabellen), `src/gaia_wobbl
 - **Fehler im Abruf gefunden und behoben:** Nach dem ESA-Nutzerleitfaden bekommen anonyme Nutzer höchstens 50.000 Zeilen pro Abfrage. Der asynchrone Weg in v1.0.3 hätte ein gekürztes Ergebnis nicht bemerkt. Jetzt wird je Himmelsbereich zuerst gezählt, große oder fehlschlagende Bereiche werden geteilt, und die Zeilenzahl wird geprüft (gleich für `nss_masses`). Test gegen den Heidelberger Spiegel mit DR3 und künstlich kleinem Limit: 20.293 und 27.097 Zeilen, ohne Doppelte.
 - **ESA-Login** (optional): `GAIA_USER`/`GAIA_PASSWORD` aus der Umgebung oder `secrets.env`; die Zugangsdaten gehen nur per https an `gea.esac.esa.int`. Mit einem Test gegen eine nachgebildete Sitzung geprüft, **nicht gegen das echte Archiv** (abgeschaltet).
 - **Server am Releasetag:** ESA öffnet das Archiv am 2.12. um 12:00 CET (ESA-Meldung). Als Spiegel hat nur das AIP DR4 angekündigt (`https://gaia.aip.de/tap`; `schema`, `orbits`, `nearby` dort mit DR3 getestet, `nearby` etwa 1 Minute je Bereich). Für ARI Heidelberg, CDS, SSDC und Flatiron wurde keine DR4-Ankündigung gefunden.
+
+## 2026-11-28 – Erkundung: Bahn-Fit an den DR4-Vorab-Zeitreihen (`epoch_fit.py`, nicht Teil der Wette)
+
+ESA-Vorabpaket „DR4 epoch astrometry, 12 sources“ (Juni 2026, `data/raw/dr4_prerelease/`, nicht im Repository). Je Transit ein Wert entlang der Abtastrichtung; Einzelsternmodell abziehen, dann Kepler-Bahn suchen (Gitter über Periode, Exzentrizität, Periastronzeit, danach verfeinert). Listen, Manifest, Auswertungsskript und die Regeln der Auswertung werden davon nicht berührt; das Paket enthält auch den Kontrollstern Gaia-4, was hier offen festgehalten wird.
+
+| Stern | RMS Einzelstern → Bahn (mas) | Periode (d) | e | a0 (mas) | Parallaxe (mas) | F |
+|---|---|---|---|---|---|---|
+| 1457486023639239296 (Gaia-4) | 0,121 → 0,030 | 578,5 | 0,42 | 0,252 | 13,63 | 187 |
+| 3937211745905473024 | 1,219 → 0,125 | 83,9 | 0,36 | 1,879 | 25,28 | 5.607 |
+| 4318465066420528000 | 6,743 → 0,043 | 4.164 | 0,73 | 27,0 | 1,66 | 286.240 |
+
+- Vergleich mit DR3 (`nss_two_body_orbit`): Gaia-4 dort P = 564,0 d, e = 0,51; 3937211745905473024 dort P = 83,74 d, e = 0,32. Der dritte Stern hat in DR3 keine Bahn in dieser Tabelle; seine Periode ist länger als die Zeitspanne der Daten.
+- Die übrigen 9 Sterne: F zwischen 1,3 und 4,1, Lösungen bei e ≈ 0,9. Das ist das Bild von Rauschen, kein Signal.
+- Grenzen: CCD-Werte eines Transits gemittelt, Fehleruntergrenze 0,05 mas bei der Suche, keine Fehler der Bahnparameter berechnet, `p_value_naive` berücksichtigt die Suche über viele Perioden nicht. Eine Schwelle für „Signal“ ist noch nicht kalibriert (dafür braucht es Simulationen ohne Bahn in größerer Zahl).
