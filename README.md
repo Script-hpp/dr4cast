@@ -118,6 +118,7 @@ a clean-room re-run of the whole chain in one go has not been done. Downloads ta
 ## After the DR4 release
 
 ```bash
+# optional: GAIA_USER / GAIA_PASSWORD in secrets.env (higher limits); mirror: GAIA_DR4_TAP_URL=https://gaia.aip.de/tap
 python -m gaia_wobble.download_dr4 schema   # check DR4 table and column names first
 python -m gaia_wobble.download_dr4          # solution types, orbits, nearby stars, links, DR4 inputs
 python -m gaia_wobble.evaluate_dr4          # the evaluation -> data/predictions/dr4_eval/report.md, results.json

@@ -12,7 +12,9 @@ Run the steps in order:
   python -m gaia_wobble.download_dr4 links    # dr3_neighbourhood for the DR4 orbit stars and for the stars of all lists
   python -m gaia_wobble.download_dr4 build    # features_dr4.parquet and primary_masses.parquet (evaluate_dr4.build_dr4_inputs)
 
-Archive: GAIA_DR4_TAP_URL (default: ESA archive; the Heidelberg mirror may follow later), schema GAIA_DR4_SCHEMA (default gaiadr4).
+Archive: GAIA_DR4_TAP_URL (default: ESA archive; mirror announced for DR4: https://gaia.aip.de/tap), schema GAIA_DR4_SCHEMA (default
+gaiadr4). ESA login (optional, higher limits): GAIA_USER and GAIA_PASSWORD in the environment or in secrets.env (git-ignored).
+The credentials are sent only to gea.esac.esa.int over https.
 IDs stay int64 end to end (download.to_arrow).
 """
 import json
@@ -20,11 +22,14 @@ import os
 import signal
 import sys
 import warnings
+from functools import lru_cache
+from urllib.parse import urlsplit
 
 import duckdb
 import numpy as np
 import pyarrow.parquet as pq
 import pyvo
+import requests
 from astropy.table import Table, vstack
 
 from .download import PIX_SPAN, _raise_timeout, run_async, to_arrow
@@ -52,6 +57,7 @@ MIN_PARALLAX = 4.0   # mas; the DR3 sample had parallax >= 5, the margin keeps D
 CHUNK_TIMEOUT = 600  # the archive will be busy after the release
 SYNC_TIMEOUT = 120
 LINK_TIMEOUT = 60      # a link batch normally takes seconds; give up early and split it
+MAX_ROWS = 45_000  # rows per query, below ESA's anonymous limit of 50,000
 BATCH = 2_000      # ids per upload; a failing batch is halved down to MIN_BATCH
 MIN_BATCH = 100
 
@@ -65,6 +71,39 @@ def _select(cols: list[str], prefix: str = "") -> str:
     return ", ".join(prefix + _archive_name(c) + (f" AS {c}" if _archive_name(c) != c else "") for c in cols)
 
 
+ESA_HOST = "gea.esac.esa.int"
+ESA_LOGIN = f"https://{ESA_HOST}/tap-server/login"
+
+
+def _credentials() -> tuple[str, str] | None:
+    """GAIA_USER / GAIA_PASSWORD from the environment, else from secrets.env (git-ignored). Never printed."""
+    values = {}
+    f = REPO / "secrets.env"
+    if f.exists():
+        for line in f.read_text().splitlines():
+            key, sep, value = line.strip().removeprefix("export ").partition("=")
+            if sep and key in ("GAIA_USER", "GAIA_PASSWORD"):
+                values[key] = value.strip().strip("'\"")
+    user = os.environ.get("GAIA_USER") or values.get("GAIA_USER")
+    password = os.environ.get("GAIA_PASSWORD") or values.get("GAIA_PASSWORD")
+    return (user, password) if user and password else None
+
+
+@lru_cache(maxsize=1)
+def _session() -> requests.Session | None:
+    """Logged-in session for the ESA archive; None (anonymous) for every other server or without credentials."""
+    url = urlsplit(TAP)
+    cred = _credentials()
+    if url.scheme != "https" or url.hostname != ESA_HOST or cred is None:
+        return None
+    session = requests.Session()
+    r = session.post(ESA_LOGIN, data={"username": cred[0], "password": cred[1]}, timeout=60, allow_redirects=False)
+    if r.status_code != 200:
+        raise SystemExit(f"ESA login failed (HTTP {r.status_code}); check GAIA_USER / GAIA_PASSWORD, or remove them to run anonymously")
+    print("logged in to the ESA archive", flush=True)
+    return session
+
+
 def _sync(sql: str, wall_clock: int, uploads: dict | None = None) -> Table:
     """One synchronous query. A truncated result (server row limit) is an error, never silently accepted."""
     signal.signal(signal.SIGALRM, _raise_timeout)
@@ -72,7 +111,7 @@ def _sync(sql: str, wall_clock: int, uploads: dict | None = None) -> Table:
     try:
         with warnings.catch_warnings(record=True) as caught:
             warnings.simplefilter("always")
-            res = pyvo.dal.TAPService(TAP).run_sync(sql, maxrec=10_000_000, uploads=uploads)
+            res = pyvo.dal.TAPService(TAP, session=_session()).run_sync(sql, maxrec=10_000_000, uploads=uploads)
         if any(issubclass(w.category, pyvo.dal.DALOverflowWarning) for w in caught) or str(res.query_status).upper() == "OVERFLOW":
             raise OverflowError("synchronous result truncated by the server")
         return res.to_table()
@@ -87,7 +126,7 @@ def _q(sql: str, wall_clock: int = CHUNK_TIMEOUT, uploads: dict | None = None, t
         return _sync(sql, min(wall_clock, SYNC_TIMEOUT), uploads)
     except Exception as e:
         print(f"  synchronous query failed ({type(e).__name__}: {str(e)[:80]}), trying an asynchronous job", flush=True)
-    return run_async(sql, url=TAP, wall_clock=wall_clock, uploads=uploads, tries=tries)
+    return run_async(sql, url=TAP, wall_clock=wall_clock, uploads=uploads, tries=tries, session=_session())
 
 
 def schema_report() -> dict:
@@ -143,15 +182,42 @@ def solution_type_counts() -> dict:
     return res
 
 
-def _chunked(select: str, where: str, parts_dir, wall_clock: int = CHUNK_TIMEOUT) -> None:
-    """One query per level-2 HEALPix source_id range (source_id encodes the position, as in every Gaia release)."""
+def _count(from_where: str) -> int:
+    return int(_q(f"SELECT COUNT(*) AS n FROM {from_where}")["n"][0])
+
+
+def _fetch_range(select: str, where: str, lo: int, hi: int) -> list[Table]:
+    """All rows of a source_id range. Never trusts the server's row limit (ESA: 50,000 rows for anonymous users, and a
+    truncated asynchronous result is not an error): count first, split ranges that are too large or fail, check the count."""
+    cond = f"({where}) AND source_id >= {lo} AND source_id < {hi}"
+    from_where = f"{select.split(' FROM ', 1)[1]} WHERE {cond}"
+    splittable = hi - lo >= 4
+    try:
+        n = _count(from_where)
+        if n <= MAX_ROWS or not splittable:
+            tab = _q(f"{select} WHERE {cond}")
+            if len(tab) != n:
+                raise OverflowError(f"{len(tab)} rows received, {n} expected")
+            return [tab]
+        print(f"  {n} rows in one range, splitting", flush=True)
+    except Exception as e:
+        if not splittable or hi - lo <= PIX_SPAN // 4**3:
+            raise
+        print(f"  range failed ({type(e).__name__}: {str(e)[:80]}), splitting", flush=True)
+    step = (hi - lo) // 4
+    return [t for k in range(4) for t in _fetch_range(select, where, lo + k * step, lo + (k + 1) * step)]
+
+
+def _chunked(select: str, where: str, parts_dir) -> None:
+    """One file per level-2 HEALPix source_id range (source_id encodes the position, as in every Gaia release)."""
     parts_dir.mkdir(parents=True, exist_ok=True)
     for hp in range(192):
         out = parts_dir / f"hp2_{hp:03d}.parquet"
         if out.exists():
             continue
         lo, hi = hp * PIX_SPAN, (hp + 1) * PIX_SPAN
-        tab = to_arrow(_q(f"{select} WHERE ({where}) AND source_id >= {lo} AND source_id < {hi}", wall_clock=wall_clock))
+        got = _fetch_range(select, where, lo, hi)
+        tab = to_arrow(vstack(got) if len(got) > 1 else got[0])
         if tab.num_rows:
             ids = tab["source_id"].to_numpy()
             assert ((ids >= lo) & (ids < hi)).all(), "source_id outside its HEALPix range: DR4 ids do not encode HEALPix as expected"
@@ -184,6 +250,10 @@ def download_orbits() -> None:
             continue
         try:
             tab = to_arrow(_q(f"SELECT * FROM {SCHEMA}.{t}", wall_clock=1800, tries=2))
+            n = _count(f"{SCHEMA}.{t}")
+            if tab.num_rows != n:
+                print(f"{t}: truncated by the server ({tab.num_rows} of {n} rows), not saved")
+                continue
             pq.write_table(tab, out)
             print(f"{t}: {tab.num_rows} rows (comparison only)")
         except Exception as e:

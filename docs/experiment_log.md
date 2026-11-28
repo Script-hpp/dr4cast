@@ -520,3 +520,9 @@ Neu: `src/gaia_wobble/download_dr4.py` (Abruf der DR4-Tabellen), `src/gaia_wobbl
 - Die Verknüpfungsdatei hieß wie die Archivtabelle. Jetzt fester Name `dr3_neighbourhood.parquet`, wie ihn das eingefrorene Skript erwartet.
 
 **Nicht getestet:** ein vollständiger Abruf aller Bereiche, das ESA-Archiv, die echten DR4-Tabellen. Die Laufzeit der Verknüpfungen wächst mit der Zahl der DR4-Bahnlösungen.
+
+## 2026-11-28 – Abruf gegen Zeilenlimits abgesichert, ESA-Login (vor dem Release, v1.0.4)
+
+- **Fehler im Abruf gefunden und behoben:** Nach dem ESA-Nutzerleitfaden bekommen anonyme Nutzer höchstens 50.000 Zeilen pro Abfrage. Der asynchrone Weg in v1.0.3 hätte ein gekürztes Ergebnis nicht bemerkt. Jetzt wird je Himmelsbereich zuerst gezählt, große oder fehlschlagende Bereiche werden geteilt, und die Zeilenzahl wird geprüft (gleich für `nss_masses`). Test gegen den Heidelberger Spiegel mit DR3 und künstlich kleinem Limit: 20.293 und 27.097 Zeilen, ohne Doppelte.
+- **ESA-Login** (optional): `GAIA_USER`/`GAIA_PASSWORD` aus der Umgebung oder `secrets.env`; die Zugangsdaten gehen nur per https an `gea.esac.esa.int`. Mit einem Test gegen eine nachgebildete Sitzung geprüft, **nicht gegen das echte Archiv** (abgeschaltet).
+- **Server am Releasetag:** ESA öffnet das Archiv am 2.12. um 12:00 CET (ESA-Meldung). Als Spiegel hat nur das AIP DR4 angekündigt (`https://gaia.aip.de/tap`; `schema`, `orbits`, `nearby` dort mit DR3 getestet, `nearby` etwa 1 Minute je Bereich). Für ARI Heidelberg, CDS, SSDC und Flatiron wurde keine DR4-Ankündigung gefunden.
