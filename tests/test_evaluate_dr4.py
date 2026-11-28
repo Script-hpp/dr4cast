@@ -18,6 +18,8 @@ def test_solution_type_rule():
     sens, _ = ed.normalise_solution_types(_sol(types, ti=[1, 1, 1, 1, 1, 0]), sensitivity=True)
     assert "AstroSpectroSB1" not in sens.nss_solution_type.tolist() and len(sens) == 5  # AstroSpectroSB1 -> Orbital, SB1 (no TI) dropped
     assert set(rep.nss_solution_type) == set(types)
+    p = _sol(["Orbital", "OrbitalPoorlyConstrained"])
+    assert len(ed.normalise_solution_types(p)[0]) == 2 and len(ed.normalise_solution_types(p, strict=True)[0]) == 1
 
 
 def test_link_direction_and_no_equal_ids():

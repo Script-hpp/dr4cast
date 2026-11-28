@@ -503,3 +503,20 @@ Neu: `src/gaia_wobble/download_dr4.py` (Abruf der DR4-Tabellen), `src/gaia_wobbl
 **Fehler gefunden und behoben: logistische Regression nicht reproduzierbar.** Zwei Läufe im selben Prozess gaben Scores, die sich um bis zu 0,25 unterschieden. Ursache: DuckDB liefert Zeilen ohne `ORDER BY` in wechselnder Reihenfolge. Damit zieht der Zufallsgenerator trotz festem Seed andere Negative. Behoben in `evaluate_dr4.py`: Trainingsdaten und Population werden vor jeder Verwendung nach `source_id` sortiert. Danach gleich (Abweichung 0, gleiche Auswahl der 3.000). Die Nachbar-Tabelle wurde für die jetzt feste Auswahl ergänzt (105 Sterne). Folge für frühere Zahlen: Die logistische Regression in `benchmarks.py` (Backtest-Einträge vom 2026-09-25) hat denselben Fehler. Ihre Zahlen lassen sich nicht bitgenau wiederholen; die Größenordnung (0 Treffer in den Top 1.000, Average Precision 0,003–0,004) ist davon nicht berührt, das ist aber nicht neu gerechnet. Modell A ist nicht betroffen: Seine Scores werden je Stern berechnet, und die Listen sind byte-identisch reproduzierbar (Eintrag „Prüfung aus frischem Klon“).
 
 **Noch offen bis zum Release:** Tag `v1.0.2` mit Zenodo-Version, damit Abschnitte f und g und die Nachbar-Tabelle vor dem 2. Dezember datiert sind. Der Abruf `download_dr4.py` ist ohne echte DR4-Tabellen nicht getestet. Nach dem Release zuerst `schema` laufen lassen.
+
+## 2026-11-28 – ESA-Entwurf des DR4-Datenmodells und Test des Abrufs gegen DR3 (vor dem Release, v1.0.3)
+
+**Datenmodell** (ESA, „gaia-dr4-prerelease-draft-data-model“, Datei vom 2026-06-26; Entwurf, kann sich ändern):
+
+- `nss_two_body_orbit` und `nss_multiple_orbits` haben die Spalte `solution_type`, nicht `nss_solution_type`. In `dr3_neighbourhood` heißt die DR4-ID `source_id`, nicht `dr4_source_id`. Mit dem Stand v1.0.2 von `download_dr4.py` wäre der Abruf daran gescheitert. Behoben durch Umbenennen in der Abfrage; nur Spaltennamen, `evaluate_bet.py` unverändert.
+- Neuer Typ `OrbitalPoorlyConstrained` (niedrige Signifikanz, unter 5). Entscheidung: Die veröffentlichte Regel (Klarstellung f) bleibt, er zählt als Ziel. Zusätzlich berichtet: strenge Fassung ohne ihn (Klarstellung h, `normalise_solution_types(strict=True)`). Probelauf mit der strengen Fassung durchgelaufen (DR3 hat den Typ nicht, deshalb gleiche Ziele).
+- Die für `gaia_source` benutzten Spalten stehen im Entwurf unter denselben Namen. `nss_masses` gibt es, eine Tabelle `binary_masses` nicht.
+
+**Test des Abrufs** gegen den Heidelberger Spiegel mit DR3-Tabellen (`dr2_neighbourhood` in der Rolle von `dr3_neighbourhood`, nur 2 der 192 HEALPix-Bereiche bei Bahnen und Nahsternen; das ESA-Archiv war wegen der DR4-Vorbereitung abgeschaltet): `schema`, `types`, `orbits`, `nearby`, `links`, `build` laufen durch, die erzeugten Dateien werden von `load_dr4` gelesen. Gefunden und behoben:
+
+- Asynchrone Jobs brachen ab oder blieben hängen. Jetzt zuerst synchron; ein vom Server gekürztes Ergebnis ist ein Fehler, dann folgt der asynchrone Job.
+- `nss_multiple_orbits` wurde bei jedem Fehler stillschweigend ausgelassen. Jetzt nur, wenn die Tabelle nicht existiert.
+- Verknüpfungen: Blöcke zu 2.000 IDs, bei Fehlern halbiert, jeder Block wird gespeichert (Abbruch und Fortsetzung möglich). 18.456 IDs brauchten etwa 13 Minuten.
+- Die Verknüpfungsdatei hieß wie die Archivtabelle. Jetzt fester Name `dr3_neighbourhood.parquet`, wie ihn das eingefrorene Skript erwartet.
+
+**Nicht getestet:** ein vollständiger Abruf aller Bereiche, das ESA-Archiv, die echten DR4-Tabellen. Die Laufzeit der Verknüpfungen wächst mit der Zahl der DR4-Bahnlösungen.

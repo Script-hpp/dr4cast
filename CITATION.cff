@@ -6,7 +6,7 @@ authors:
   - family-names: "Akca"
     given-names: "Onuralp"
     alias: "Script-hpp"
-version: "v1.0.2"
+version: "v1.0.3"
 date-released: 2026-11-28
 identifiers:
   - type: doi

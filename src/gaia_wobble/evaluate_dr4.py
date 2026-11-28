@@ -78,17 +78,20 @@ def build_dr4_inputs(nearby_glob: str, out_root: Path, id_offset: int = 0) -> di
     return {"stars": len(df), "with_ms_offset": int(df.ms_offset.notna().sum()), "with_m1": n_m1}
 
 
-def normalise_solution_types(sol: pd.DataFrame, sensitivity: bool = False) -> tuple[pd.DataFrame, pd.DataFrame]:
+def normalise_solution_types(sol: pd.DataFrame, sensitivity: bool = False, strict: bool = False) -> tuple[pd.DataFrame, pd.DataFrame]:
     """Map DR4 `nss_solution_type` to the vocabulary of the frozen code (clarification f).
 
     official: `OrbitalTargetedSearch*` / `OrbitalAlternative*` stay as they are (excluded, counted separately by the frozen code);
               every other type starting with `Orbital` counts as `Orbital`; all other types are not a target (as in the backtest,
               where only `Orbital%` solutions were read).
     sensitivity (reported, not official): in addition, every other type with Thiele-Innes elements counts as `Orbital`.
+    strict (reported, not official): like official, but `OrbitalPoorlyConstrained` (low significance) is not a target.
     """
     t = sol.nss_solution_type.astype(str)
     targeted = t.str.startswith("OrbitalTargetedSearch") | t.str.startswith("OrbitalAlternative")
     orbital = t.str.startswith("Orbital") & ~targeted
+    if strict:
+        orbital &= ~t.str.startswith("OrbitalPoorlyConstrained")
     other_ti = ~targeted & ~orbital & sol.a_thiele_innes.notna()
     role = np.select([targeted, orbital, other_ti & sensitivity], ["targeted", "Orbital", "Orbital (sensitivity)"], "not a target")
     mapped = np.where(targeted, t, np.where(role == "not a target", None, "Orbital"))
@@ -98,13 +101,13 @@ def normalise_solution_types(sol: pd.DataFrame, sensitivity: bool = False) -> tu
     return sol[keep].assign(nss_solution_type=mapped[keep]), rep
 
 
-def load_dr4(root: Path, sensitivity: bool = False) -> dict:
+def load_dr4(root: Path, sensitivity: bool = False, strict: bool = False) -> dict:
     eb.check_dr4_schema(root)
     cols = sorted(eb.DR4_COLUMNS["nss_two_body_orbit"])
     parts = [pd.read_parquet(root / "nss_two_body_orbit.parquet", columns=cols)]
     if (root / "nss_multiple_orbits.parquet").exists():
         parts.append(pd.read_parquet(root / "nss_multiple_orbits.parquet", columns=cols))
-    sol, types = normalise_solution_types(pd.concat(parts, ignore_index=True), sensitivity)
+    sol, types = normalise_solution_types(pd.concat(parts, ignore_index=True), sensitivity, strict)
     m1 = pd.read_parquet(root / "primary_masses.parquet", columns=["source_id", "m1"])
     sol = sol.merge(m1, on="source_id", how="left")
     feats = pd.read_parquet(root / "features_dr4.parquet", columns=["source_id", "ms_offset"])
@@ -375,6 +378,13 @@ def run(dr4_root: Path = RAW / "dr4", out_dir: Path = OUT, B: int = B_FINAL, wit
     _log("bootstrap done")
     res["bootstrap"] = {"B": B, "results": boot}
     res["controls"] = controls(p_full, d["sol"], d["links"], p_full[["source_id"] + FLAGS])
+    st = load_dr4(dr4_root, strict=True)
+    pt = with_outcomes(pop, dr3_outcomes(st["sol"], st["features"], st["links"]))
+    pt = pt[~pt.excluded]
+    res["strict_without_poorly_constrained"] = {
+        "targets": {t: int(pt[t].sum()) for t in eb.TARGETS},
+        "methods_neighbour_filter": {k: {t: v[t]["top"] for t in eb.TARGETS} for k, v in
+                                     eb.ranked_variants(pt[~(pt.source_id.map(nb).fillna(0) > 0)], ranked, MS_RULE).items()}}
     if sensitivity:
         ds = load_dr4(dr4_root, sensitivity=True)
         ps = with_outcomes(pop, dr3_outcomes(ds["sol"], ds["features"], ds["links"]))
@@ -407,6 +417,10 @@ def report(r: dict) -> str:
     L += ["", "## Bootstrap (95 %)", *(f"- {k}: {v}" for k, v in r["bootstrap"]["results"].items())]
     if "sensitivity_solution_types" in r:
         L += ["", "## Sensitivity: other types with Thiele-Innes counted as Orbital (not official)", f"targets {r['sensitivity_solution_types']['targets']}"]
+    if "strict_without_poorly_constrained" in r:
+        s = r["strict_without_poorly_constrained"]
+        L += ["", "## Strict: OrbitalPoorlyConstrained not a target (not official)", f"targets {s['targets']}",
+              *(f"- {m}: y80 new hits@100 {s['methods_neighbour_filter'][m]['y80']['new']['hits@100']}" for m in s["methods_neighbour_filter"])]
     L += ["", "Solution types:", *(f"- {x['nss_solution_type']}: {x['role']}, {x['n']:,} rows ({x['n_thiele_innes']:,} with Thiele-Innes)" for x in r["solution_types"])]
     return "\n".join(L)
 

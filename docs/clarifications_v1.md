@@ -105,3 +105,10 @@ Das eingefrorene Skript enthält die Bausteine (Ziele, Ausschlüsse, Massenschä
 9. **Nicht vorab programmiert:** der Vergleich mit `nss_masses`. Das Format ist unbekannt; die Tabelle wird geladen, falls es sie gibt, und als zusätzliche Auswertung gekennzeichnet. Die Vergleichsmodelle B und B' wurden nur im Backtest gerechnet und nie auf DR3 angewendet; für DR4 gibt es keine Fassung von ihnen.
 
 **Probelauf vor dem Release:** `python -m gaia_wobble.evaluate_dr4 --rehearsal`. DR3 spielt dabei DR4. Jede „DR4“-ID ist die DR3-ID plus 1, damit jeder Schritt auffällt, der über gleiche `source_id` verknüpft. Zehn Prozent der Bahnsterne bekommen einen zweiten, weiter entfernten Verknüpfungskandidaten. Das Ergebnis steht im Experiment-Log.
+
+## h) Klarstellung: ESA-Entwurf des DR4-Datenmodells
+
+Stand: 2026-11-28, vor dem Release von DR4. Quelle: ESA, „Gaia DR4 pre-release draft data model“ (Datei vom 2026-06-26). Der Entwurf kann sich noch ändern.
+
+- **Neuer Typ `OrbitalPoorlyConstrained`** (astrometrische Bahn mit niedriger Signifikanz, unter 5). Die Regel aus Abschnitt f bleibt unverändert: Der Typ beginnt mit `Orbital` und **zählt offiziell als Ziel**. **Zusätzlich berichtet, nicht offiziell:** eine strenge Fassung, in der er kein Ziel ist. Hinweis zur Einordnung: Die offizielle Fassung ist für die Wette die günstigere, weil sie mehr Lösungen als Ziel zählt, für alle Methoden gleich. Im Backtest gab es diesen Typ nicht.
+- **Schema-Namen** (nur Datei- und Spaltennamen, `download_dr4.py`): Die Spalte heißt `solution_type` statt `nss_solution_type`. In `dr3_neighbourhood` heißt die DR4-ID `source_id`. Beides wird beim Abruf auf die Namen umbenannt, die das eingefrorene Skript erwartet. `angular_distance` ist in mas angegeben; die Verknüpfungsregel benutzt nur die Reihenfolge.
