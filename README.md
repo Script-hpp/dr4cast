@@ -14,7 +14,9 @@ new astrometric orbit solutions. dr4cast trains a model on older data, publishes
 > **Status:** frozen. The lists in [`release/v1/`](release/v1), [`MANIFEST.md`](MANIFEST.md) (version 0.19) and the evaluation script
 > [`evaluate_bet.py`](src/gaia_wobble/evaluate_bet.py) are fixed by the GitHub release `v1.0` (2026-09-25, [Zenodo DOI
 > 10.5281/zenodo.22968735](https://doi.org/10.5281/zenodo.22968735)). The clarification release `v1.0.1` (2026-09-26) changed no list, no
-> manifest text and no evaluation code ([Zenodo DOI 10.5281/zenodo.22968838](https://doi.org/10.5281/zenodo.22968838)). The concept DOI
+> manifest text and no evaluation code ([Zenodo DOI 10.5281/zenodo.22968838](https://doi.org/10.5281/zenodo.22968838)). The release `v1.0.2` (2026-11-28) added the rules and code
+> for the DR4 evaluation, again with no change to lists, manifest text or `evaluate_bet.py` ([Zenodo DOI
+> 10.5281/zenodo.24631898](https://doi.org/10.5281/zenodo.24631898)). The concept DOI
 > above always resolves to the latest version. Until DR4 only further clarifications and the schema adaptations allowed by the manifest
 > are made, see [`docs/clarifications_v1.md`](docs/clarifications_v1.md) (including the rule for the primary mass `m1`).
 
