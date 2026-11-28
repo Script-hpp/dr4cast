@@ -105,11 +105,23 @@ python -m gaia_wobble.amplitude
 python -m gaia_wobble.ablation physics    # trains the five region models of Model A
 python -m gaia_wobble.make_lists my_lists # both lists in one run
 python -m gaia_wobble.evaluate_bet        # backtest dry run of the evaluation script
+python -m gaia_wobble.evaluate_dr4 --rehearsal   # whole DR4 evaluation with DR3 in the role of DR4
 uv run pytest
 ```
 
 Data (about 4 GB) goes to `data/` (git-ignored); set `GAIA_DATA_DIR` to change that. The steps were run one by one during development;
 a clean-room re-run of the whole chain in one go has not been done. Downloads take a few hours.
+
+## After the DR4 release
+
+```bash
+python -m gaia_wobble.download_dr4 schema   # check DR4 table and column names first
+python -m gaia_wobble.download_dr4          # solution types, orbits, nearby stars, links, DR4 inputs
+python -m gaia_wobble.evaluate_dr4          # the evaluation -> data/predictions/dr4_eval/report.md, results.json
+```
+
+The rules for this step (solution types in DR4, how the evaluation is put together) are in sections f and g of
+[`docs/clarifications_v1.md`](docs/clarifications_v1.md). They were written before the release.
 
 ## Data and credits
 

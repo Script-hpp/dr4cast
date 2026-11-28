@@ -73,3 +73,35 @@ Von den 345 zusätzlichen `y80`-Zielen hatten 47 in `binary_masses` gar kein `m1
 ## e) Konkurrenz-Listen nicht im Repository
 
 Geprüft am Tag `v1.0`: `git ls-tree -r v1.0 --name-only` enthält von den Konkurrenz-Listen (ExoDNN, Kiefer et al., Sahlmann & Gómez) nur `docs/competitors.json` (Prüfsummen) und `src/gaia_wobble/download_competitors.py` (Abrufskript). Die Listen selbst liegen nicht im Repository. (`release/v1/neighbours_dr3.parquet` ist die eigene Nachbartabelle der Listen.)
+
+## f) Nachtrag: Lösungstypen in DR4 (Lückenfüllung, keine Zieländerung)
+
+Stand: 2026-11-28, vor dem Release von DR4.
+
+**Die Lücke.** Das eingefrorene Skript zählt nur Lösungen mit `nss_solution_type == "Orbital"` als Ziel (`evaluate_bet.py`, `outcomes_from_solutions`). Typen, die mit `OrbitalTargetedSearch` oder `OrbitalAlternative` beginnen, sind ausgeschlossen und werden getrennt gezählt. Die Namen der DR4-Typen kennen wir vor dem Release nicht. Wenn Gaia den Typ umbenennt oder aufteilt (zum Beispiel `OrbitalValidated`), hätte die Wette kein einziges Ziel. Eine Schema-Anpassung nach dem Release darf nur Datei- und Spaltennamen ändern, keine Werte. Deshalb muss die Regel jetzt feststehen.
+
+**Offizielle Regel** (`src/gaia_wobble/evaluate_dr4.py`, `normalise_solution_types`, vor dem Aufruf des eingefrorenen Codes):
+
+- Typen, die mit `OrbitalTargetedSearch` oder `OrbitalAlternative` beginnen, bleiben unverändert. Damit sind sie ausgeschlossen und werden getrennt gezählt, wie bisher.
+- Jeder andere Typ, der mit `Orbital` beginnt, gilt als `Orbital`.
+- Alle anderen Typen sind kein Ziel. Das gilt auch für kombinierte Lösungen wie `AstroSpectroSB1`. So war es im Backtest, der nur `Orbital%`-Lösungen gelesen hat.
+
+**Zusätzlich berichtet, nicht offiziell:** eine Fassung, in der jeder andere Typ mit Thiele-Innes-Elementen ebenfalls als `Orbital` gilt. Die Auswertung gibt für jeden DR4-Typ die Zahl der Zeilen, die Zahl mit Thiele-Innes-Elementen und seine Rolle aus.
+
+## g) Klarstellung: Ablauf der Auswertung DR3→DR4
+
+Stand: 2026-11-28, vor dem Release von DR4.
+
+Das eingefrorene Skript enthält die Bausteine (Ziele, Ausschlüsse, Massenschätzung, Verknüpfungsregel, Metriken). Es hat aber keinen Programmteil, der sie für DR4 zusammensetzt: Sein Aufruf startet nur den Probelauf auf dem Backtest. Den Ablauf legt jetzt `src/gaia_wobble/evaluate_dr4.py` fest. Er übernimmt jede Entscheidung des eingefrorenen Skripts per Import und ändert keine davon. Die Daten lädt `src/gaia_wobble/download_dr4.py`.
+
+1. **Population:** DR3-Sterne mit `parallax_over_error >= 10`. Die Scores von Modell A werden wie in `make_lists.py` neu berechnet. Die Auswertung bricht ab, wenn sie von den Scores in den eingefrorenen Listen abweichen.
+2. **Neue Treffer:** Bekannt sind Sterne mit DR3-Bahn unter 80 M_Jup (`known_dr3_orbit80`) und bekannte Planetensterne (NASA-Labels, `labels_bet_dr3`). Das sind dieselben Markierungen wie in den Listen.
+3. **Verknüpfung:** über `dr3_neighbourhood`, in derselben Richtung wie im eingefrorenen Backtest. Jede DR4-Quelle mit Bahnlösung bekommt genau einen DR3-Stern: den mit dem kleinsten Winkelabstand, bei Gleichstand den mit dem kleinsten Betrag des Helligkeitsunterschieds. Geladen werden die Verknüpfungen aller DR4-Sterne mit astrometrischer Bahn und die aller Sterne aus unseren Listen, den Konkurrenzlisten und den Kontrollsternen. Ein Stern ohne Verknüpfung zählt als negativ; die Zahl solcher Sterne steht im Bericht.
+4. **Label unbekannt:** Diese Sterne fallen aus der Population, wie im Backtest. Zusätzlich wird die wörtliche Liste ausgewertet: die veröffentlichte Datei in der Reihenfolge von `rank_new`. Dort bleiben solche Sterne auf ihrem Platz und zählen als kein Treffer.
+5. **Methoden:** Liste 1, Liste 2 (nur `ms_offset < 0,2` mit DR3-Werten), RUWE, `ruwe_z`, die handgebaute Regel mit τ = 2 und die logistische Regression. Die logistische Regression wird wie Modell A behandelt: fünf Regionsmodelle, trainiert auf DR2→DR3, angewendet auf DR3 als Mittelwert der fünf Modelle. Trainingsdaten und Population werden dafür nach `source_id` sortiert, damit das Ergebnis nicht von der Zeilenreihenfolge abhängt (Experiment-Log 2026-11-28). Dazu kommen ExoDNN und Kiefer et al. (jeweils auf ihrer eigenen Teilmenge, dazu Liste 1 auf derselben Teilmenge) und Sahlmann & Gómez (Menge gegen unsere Top 18, alle Treffer, `y80`). Alles wird je einmal mit und ohne Nachbar-Filter ausgewertet.
+6. **Nachbar-Filter:** Für die Listen gilt `release/v1/neighbours_dr3.parquet`. Für die obersten 3.000 Sterne jeder anderen Methode wurde vor dem Release `release/eval_dr4/neighbours_methods_dr3.parquet` aus DR3 abgefragt; Prüfsumme im Experiment-Log. Die Auswahl hängt nur von DR3-Werten ab.
+7. **HGCA-Teilmenge**, **Bootstrap** (1.000 Wiederholungen über die 192 Level-2-Zellen; Liste 1 mit `y80`, Liste 2 mit `y13_ms` und `y80_ms`, `ruwe_z` und RUWE mit `y80`; nur neue Treffer) und **Kontrollsterne** (Gaia-4 b und Gaia-5 b: Rang in Liste 1, DR4-Lösungstyp, geschätzte Masse) wie im Manifest.
+8. **DR4-Daten:** Die Sternmasse `m1` und `ms_offset` kommen aus den DR4-Nahsternen (`parallax >= 4` mas, Rand gegenüber den 5 mas von DR3), mit den Formeln aus `features.py`, `physics_features.py` und Abschnitt d. Eine Schema-Anpassung ändert nur den Namensblock in `download_dr4.py` und Dateinamen.
+9. **Nicht vorab programmiert:** der Vergleich mit `nss_masses`. Das Format ist unbekannt; die Tabelle wird geladen, falls es sie gibt, und als zusätzliche Auswertung gekennzeichnet. Die Vergleichsmodelle B und B' wurden nur im Backtest gerechnet und nie auf DR3 angewendet; für DR4 gibt es keine Fassung von ihnen.
+
+**Probelauf vor dem Release:** `python -m gaia_wobble.evaluate_dr4 --rehearsal`. DR3 spielt dabei DR4. Jede „DR4“-ID ist die DR3-ID plus 1, damit jeder Schritt auffällt, der über gleiche `source_id` verknüpft. Zehn Prozent der Bahnsterne bekommen einen zweiten, weiter entfernten Verknüpfungskandidaten. Das Ergebnis steht im Experiment-Log.
